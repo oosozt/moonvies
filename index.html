@@ -836,13 +836,15 @@ const railsOn = () => state.view === 'browse' && !state.q && state.genre == null
 const lastWatch = (l) => Math.max(0, ...l.finished.flatMap((d) => Object.values(d.watch || {}).map((p) => p.at || 0)));
 const cwHidden = (() => { try { return JSON.parse(store.get('cat.cwHide', '{}')) || {}; } catch { return {}; } })();
 // What's started and not finished (the next episode for shows), then fresh downloads not started yet.
+const myPid = () => ME?.profile?.id ?? ME?.profiles?.[0]?.id ?? 0;
 function continueList() {
   const out = [];
   for (const [key, l] of library) {
     if (!l.finished.length) continue;
     const nx = nextUp(l); if (!nx) continue;
     const at = lastWatch(l), fresh = Math.max(0, ...l.finished.map((f) => f.completedAt || 0));
-    if (!at && Date.now() - fresh > 14 * 864e5) continue; // only new downloads count as "ready"
+    // a download nobody here has started shows only for the profile that asked for it (and only while new)
+    if (!at && (Date.now() - fresh > 14 * 864e5 || !l.finished.some((f) => f.by === myPid()))) continue;
     const when = Math.max(at, fresh);
     if (cwHidden[key] && cwHidden[key] >= when) continue; // removed from the row until something new happens
     out.push({ key, l, nx, started: at > 0, when });

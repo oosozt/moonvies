@@ -1192,14 +1192,14 @@ async function getEpisode(o) {
     size: best.sizeBytes || 0, autoOpen: false, opened: false, addedAt: Date.now(), linkTried: true, auto: !!o.auto,
     item: itemOf({ id: show.id, type: 'tv', title: show.name, poster_path: show.poster_path, date: show.first_air_date || '',
       vote_average: show.vote_average, genre_ids: (show.genres || []).map((x) => x.id) }),
-    season: o.season, episode: o.episode };
+    season: o.season, episode: o.episode, by: o.by ?? null }; // by: the profile it was fetched for
   saveMeta();
   console.log(`${o.auto ? 'Next episode, by itself' : 'Episode'}: ${best.name}`);
   return { outcome: out.outcome === 'duplicate' ? 'have' : 'added', id, name: best.name, size: best.sizeBytes || 0 };
 }
 // While an episode plays, fetch the one after it (once; again later if nothing was found or it hadn't aired).
 const nextTries = new Map(); // "<show>:<s>:<e>" -> last try
-async function autoNext(id, n) {
+async function autoNext(id, n, by = null) {
   const m = meta[id];
   if (m?.item?.type !== 'tv' || m.season == null || (settings.autoNextOff || []).includes(m.item.id)) return;
   let s = m.season, e = m.episode;
@@ -1217,7 +1217,7 @@ async function autoNext(id, n) {
     const nx = await episodeAfter(m.item.id, s, e);
     if (!nx) { m.nextDone = k; saveMeta(); return; } // the last episode there is
     if (!nx.aired) return;
-    const r = await getEpisode({ tvId: m.item.id, season: nx.season, episode: nx.episode, like: h?.name || '', auto: true });
+    const r = await getEpisode({ tvId: m.item.id, season: nx.season, episode: nx.episode, like: h?.name || '', auto: true, by });
     if (r.outcome !== 'notFound') { m.nextDone = k; saveMeta(); }
     else console.log(`Next episode: nothing found for "${r.query}"`);
   } catch (err) { console.log(`Next episode: ${err.message}`); }
@@ -1296,7 +1296,7 @@ async function api(req, res, path) {
     if (!id) return send(res, 400, { error: 'not a magnet link' });
     const out = await tor('/add', { magnet: b.magnet });
     meta[id] = { title: String(b.title || ''), poster: b.poster || null, size: Number(b.size) || 0, autoOpen: b.autoOpen !== false, opened: false, addedAt: Date.now(),
-      item: itemOf(b.item), ...epOf(b), linkTried: true };
+      item: itemOf(b.item), ...epOf(b), linkTried: true, by: pid }; // by: the profile that asked for it
     saveMeta();
     return send(res, 200, { ok: true, id, outcome: out.outcome });
   }
@@ -1313,7 +1313,7 @@ async function api(req, res, path) {
     for (const x of h.filter((x) => !activeIds.has(x.id)).slice(0, 200)) finished.push({
       id: x.id, name: x.name, size: x.sizeBytes, completedAt: x.completedAt,
       seeding: seeding.get(x.id)?.status || 'stopped', ...(meta[x.id] ? { title: meta[x.id].title, poster: meta[x.id].poster } : {}),
-      ...linkOf(meta[x.id]), vids: await countVids(x), watch: watchOf(pid, x.id),
+      ...linkOf(meta[x.id]), vids: await countVids(x), watch: watchOf(pid, x.id), by: meta[x.id]?.by ?? null,
     });
     return send(res, 200, { active, finished, engineError, dir: h[0]?.dir || DL_DIR, blocked: blockedLog.filter((b) => Date.now() - b.at < 24 * 3600e3) });
   }
@@ -1530,7 +1530,7 @@ async function api(req, res, path) {
     else if (p.d && (p.t >= p.d * 0.92 || (p.d > 900 && p.d - p.t < 150))) p.w = true; // into the credits
     p.at = Date.now();
     auth.progressSet(pid, k, p);
-    if (p.t > 60) autoNext(b.id, b.n); // a minute in: fetch the next episode in the background
+    if (p.t > 60) autoNext(b.id, b.n, pid); // a minute in: fetch the next episode in the background (for whoever is watching)
     return send(res, 200, { ok: true, watch: p });
   }
   if (path === '/api/next' && req.method === 'GET') {
@@ -1554,7 +1554,7 @@ async function api(req, res, path) {
     const b = await readJson(req);
     const tvId = Number(b.tvId), s = Number(b.season), e = Number(b.episode);
     if (!Number.isInteger(tvId) || !Number.isInteger(s) || !Number.isInteger(e)) return send(res, 400, { error: 'bad episode' });
-    return send(res, 200, await getEpisode({ tvId, season: s, episode: e, like: String(b.like || '') }));
+    return send(res, 200, await getEpisode({ tvId, season: s, episode: e, like: String(b.like || ''), by: pid }));
   }
   if (path === '/api/autonext' && req.method === 'POST') {
     // Per show: fetch the next episode by itself while watching (on unless turned off).
