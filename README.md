@@ -335,3 +335,7 @@ and `thumbs/` (seek previews).
 Moonvies is a front end for a general-purpose torrent client. Only download what you have the right to
 download in your country. The catalog data comes from TMDB; this product uses the TMDB API but is not
 endorsed or certified by TMDB. Streaming availability is provided by JustWatch through TMDB.
+
+## License
+
+MIT, see [LICENSE](LICENSE). `hls.min.js` is the bundled [hls.js](https://github.com/video-dev/hls.js) library, which keeps its own Apache-2.0 license.
